@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- MCP server built into the app (`Deadlines --mcp`): list, add, update, and delete deadlines from Claude or any other MCP client. The running app, widget, and reminders update when it writes.
+- Saving re-reads the file first, so changes made by another process are kept, and a `deadlines.json` that can't be decoded is never overwritten.
+
 ## 0.1.0 — 2026-08-25
 
 First release.

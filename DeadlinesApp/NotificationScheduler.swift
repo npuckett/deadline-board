@@ -17,6 +17,7 @@ final class NotificationScheduler {
     private(set) var authorizationStatus: UNAuthorizationStatus = .notDetermined
 
     private let center = UNUserNotificationCenter.current()
+    private var lastRebuild: Task<Void, Never>?
 
     /// Called once at launch: registers the category and requests
     /// authorization on first run.
@@ -49,7 +50,20 @@ final class NotificationScheduler {
     /// Removes all pending requests with our identifier prefix and rebuilds
     /// from the current store. Rebuilding from scratch is simpler and safer
     /// than diffing; done or deleted deadlines drop out automatically.
+    ///
+    /// Rebuilds run one at a time: overlapping ones (several quick changes
+    /// from the MCP server) could restore reminders for a deleted deadline.
     func rescheduleAll(deadlines: [Deadline]) async {
+        let previous = lastRebuild
+        let rebuild = Task {
+            await previous?.value
+            await self.rebuild(deadlines: deadlines)
+        }
+        lastRebuild = rebuild
+        await rebuild.value
+    }
+
+    private func rebuild(deadlines: [Deadline]) async {
         let pending = await center.pendingNotificationRequests()
         let ours = pending.map(\.identifier).filter { $0.hasPrefix(Self.identifierPrefix) }
         center.removePendingNotificationRequests(withIdentifiers: ours)

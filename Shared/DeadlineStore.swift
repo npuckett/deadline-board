@@ -14,6 +14,11 @@ final class DeadlineStore {
     /// set in the widget process.
     static var onSave: (() -> Void)?
 
+    /// Distributed notification posted by the MCP server process after it
+    /// writes, so the running app reloads. Carries no userInfo, which the
+    /// sandbox would reject.
+    static let changedExternally = Notification.Name("com.puckett.Deadlines.storeChanged")
+
     private(set) var deadlines: [Deadline]
 
     private let fileURL: URL
@@ -42,36 +47,35 @@ final class DeadlineStore {
     }
 
     func add(_ deadline: Deadline) {
-        deadlines.append(deadline)
-        save()
+        mutateOrLog { $0.append(deadline) }
     }
 
     func update(_ deadline: Deadline) {
-        guard let index = deadlines.firstIndex(where: { $0.id == deadline.id }) else { return }
-        deadlines[index] = deadline
-        save()
+        mutateOrLog { deadlines in
+            guard let index = deadlines.firstIndex(where: { $0.id == deadline.id }) else { return }
+            deadlines[index] = deadline
+        }
     }
 
     func remove(id: UUID) {
-        deadlines.removeAll { $0.id == id }
-        save()
+        mutateOrLog { $0.removeAll { $0.id == id } }
     }
 
-    func deadline(id: UUID) -> Deadline? {
-        deadlines.first { $0.id == id }
-    }
-
-    func save() {
-        do {
-            let data = try Self.encoder.encode(deadlines)
-            try FileManager.default.createDirectory(
-                at: fileURL.deletingLastPathComponent(),
-                withIntermediateDirectories: true
-            )
-            try data.write(to: fileURL, options: .atomic)
-        } catch {
-            assertionFailure("Failed to save deadlines: \(error)")
-            return
+    /// Applies a change to the list on disk, not to this instance's possibly
+    /// stale copy: the app and the MCP server are separate processes writing
+    /// the same file. Throws, leaving the file untouched, if the existing file
+    /// can't be read or decoded, so a bad file is never replaced by an empty
+    /// or partial list.
+    func mutate(_ change: (inout [Deadline]) throws -> Void) throws {
+        try FileManager.default.createDirectory(
+            at: fileURL.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        try withFileLock {
+            var updated = try Self.read(from: fileURL)
+            try change(&updated)
+            try Self.encoder.encode(updated).write(to: fileURL, options: .atomic)
+            deadlines = updated
         }
         if reloadsWidgets {
             WidgetCenter.shared.reloadAllTimelines()
@@ -79,20 +83,60 @@ final class DeadlineStore {
         }
     }
 
-    /// Re-reads the file, picking up writes made by other store instances in
-    /// this process (e.g. an App Intent).
+    private func mutateOrLog(_ change: (inout [Deadline]) -> Void) {
+        do {
+            try mutate(change)
+        } catch {
+            NSLog("Failed to save deadlines: %@", String(describing: error))
+        }
+    }
+
+    /// Holds an advisory lock shared by every process that writes the store.
+    /// It is a separate file because atomic writes replace deadlines.json.
+    private func withFileLock(_ body: () throws -> Void) throws {
+        let descriptor = open(fileURL.path + ".lock", O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+        guard descriptor >= 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
+        defer { close(descriptor) }   // closing releases the lock
+        while flock(descriptor, LOCK_EX) != 0 {
+            guard errno == EINTR else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
+        }
+        try body()
+    }
+
+    func deadline(id: UUID) -> Deadline? {
+        deadlines.first { $0.id == id }
+    }
+
+    /// Re-reads the file, picking up writes made by other store instances,
+    /// in this process (e.g. an App Intent) or another (the MCP server).
     func reload() {
         deadlines = Self.load(from: fileURL)
     }
 
+    /// The list currently on disk, or an error if it can't be read.
+    func current() throws -> [Deadline] {
+        try Self.read(from: fileURL)
+    }
+
+    /// Lenient load for display: an unreadable file shows as empty.
     static func load(from url: URL = AppGroup.storeURL) -> [Deadline] {
-        guard let data = try? Data(contentsOf: url) else { return [] }
         do {
-            return try decoder.decode([Deadline].self, from: data)
+            return try read(from: url)
         } catch {
-            assertionFailure("Failed to decode deadlines: \(error)")
+            NSLog("Failed to load deadlines: %@", String(describing: error))
             return []
         }
+    }
+
+    /// A missing file is an empty list; anything else unreadable throws.
+    private static func read(from url: URL) throws -> [Deadline] {
+        let data: Data
+        do {
+            data = try Data(contentsOf: url)
+        } catch CocoaError.fileReadNoSuchFile {
+            return []
+        }
+        return try decoder.decode([Deadline].self, from: data)
     }
 
     /// Same filtering and sorting as `upcoming`, for use with a static load.

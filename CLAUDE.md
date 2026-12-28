@@ -21,6 +21,8 @@ Full Xcode is required (widget extension target); Command Line Tools alone will 
 - Three targets: `Deadlines` (app), `DeadlinesWidget` (ExtensionKit widget extension), `DeadlinesTests` (unit tests). `Shared/` sources compile into all three.
 - Data is `deadlines.json` in the App Group container (`SAV2V7GXQ5.group.com.puckett.Deadlines`), ISO 8601 dates, written atomically. `DeadlineStore.save()` reloads widget timelines.
 - The app observes `DeadlineStore` (`@Observable`); the widget uses static `DeadlineStore.load()` because the extension process runs briefly and exits.
+- `EntryPoint` is `@main`: `--mcp` runs `MCPServer` (stdio JSON-RPC, only JSON-RPC on stdout) as a separate process; otherwise `DeadlinesApp` starts. The server posts `DeadlineStore.changedExternally` after a write and the app reloads.
+- All store writes go through `DeadlineStore.mutate`, which locks, re-reads the file, and refuses to write if it can't be decoded. Never save an in-memory list directly.
 - Notifications are scheduled only by the host app — widget extensions cannot use `UNUserNotificationCenter`.
 - Widget rows deep-link through the app (`deadlines://open/<uuid>`), never directly to external URLs.
 - Tests inject a temp `fileURL` and `reloadsWidgets: false` into `DeadlineStore` — never touch the real App Group container or WidgetCenter from tests.
