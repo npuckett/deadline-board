@@ -80,6 +80,7 @@ targets:
     sources:
       - path: DeadlinesTests
       - path: Shared
+      - path: DeadlinesApp/MCPServer.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.puckett.DeadlinesTests

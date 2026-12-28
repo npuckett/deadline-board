@@ -1,5 +1,6 @@
 import SwiftUI
 import UserNotifications
+import WidgetKit
 
 /// UI navigation state shared between the menu bar, deep links, and the editor.
 @Observable
@@ -33,7 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 }
 
-@main
+// Launched from EntryPoint, which owns @main.
 struct DeadlinesApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var store: DeadlineStore
@@ -51,6 +52,13 @@ struct DeadlinesApp: App {
                 store.reload()
                 await NotificationScheduler.shared.rescheduleAll(deadlines: store.deadlines)
             }
+        }
+        // The MCP server is a separate process; it announces its writes.
+        DistributedNotificationCenter.default().addObserver(
+            forName: DeadlineStore.changedExternally, object: nil, queue: .main
+        ) { _ in
+            DeadlineStore.onSave?()
+            WidgetCenter.shared.reloadAllTimelines()
         }
         Task { @MainActor [weak store] in
             await NotificationScheduler.shared.setUp()

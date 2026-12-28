@@ -29,6 +29,40 @@ The app is signed and notarized, so it opens without Gatekeeper warnings. Requir
 
 **Reminders** fire at the times you pick per deadline (from 14 days to 1 hour before). Set the defaults for new deadlines in *Settings…*, along with **Launch at Login** so the widget stays current after a reboot.
 
+## Add deadlines from Claude (MCP)
+
+The app includes a small [MCP](https://modelcontextprotocol.io) server, so Claude can list, add, change, and delete deadlines for you. It runs locally over stdin/stdout, uses no network, and works whether or not the app is open. Reminders are scheduled by the app, so changes made while it is closed get their reminders at its next launch.
+
+It is not in the 0.1.0 download; until the next release, build the app from source.
+
+**Claude Code:**
+
+```bash
+claude mcp add --scope user deadlines -- /Applications/Deadlines.app/Contents/MacOS/Deadlines --mcp
+```
+
+**Claude Desktop:** add this to `~/Library/Application Support/Claude/claude_desktop_config.json`, then restart Claude:
+
+```json
+{
+  "mcpServers": {
+    "deadlines": {
+      "command": "/Applications/Deadlines.app/Contents/MacOS/Deadlines",
+      "args": ["--mcp"]
+    }
+  }
+}
+```
+
+| Tool | Arguments |
+| --- | --- |
+| `list_deadlines` | `include_past` (optional) |
+| `add_deadline` | `title`, `due`, optional `link` and `reminders` |
+| `update_deadline` | `id`, plus any of `title`, `due`, `link`, `reminders` |
+| `delete_deadline` | `id` |
+
+`due` is ISO 8601, such as `2027-01-08T17:00`; without an offset it means the Mac's local time. `reminders` is a list drawn from `14d`, `7d`, `3d`, `1d`, `12h`, `2h`, `1h`, and defaults to the reminders chosen in *Settings…*.
+
 ## Development
 
 The full specification is in [deadlines-widget-plan.md](deadlines-widget-plan.md).
@@ -60,9 +94,9 @@ After changing `project.yml` or adding/removing source files, regenerate with `.
 | --- | --- |
 | `project.yml` | XcodeGen project definition — targets, entitlements, Info.plist content |
 | `Shared/` | Model, store, countdown logic, App Intents — compiled into both targets |
-| `DeadlinesApp/` | Menu bar host app (`LSUIElement`, no dock icon) |
+| `DeadlinesApp/` | Menu bar host app (`LSUIElement`, no dock icon) and the `--mcp` server |
 | `DeadlinesWidget/` | Widget extension (medium and large desktop widgets) |
-| `DeadlinesTests/` | Unit tests for the shared model and countdown logic |
+| `DeadlinesTests/` | Unit tests for the shared model, countdown logic, and MCP server |
 | `scripts/` | `bootstrap.sh`, `generate.sh`, `release.sh`, icon/preview generators |
 
 Data is a single `deadlines.json` in the App Group container (`SAV2V7GXQ5.group.com.puckett.Deadlines` — team-prefixed rather than the plan's `group.` style, because Xcode 15+ requires provisioning profiles for `group.`-style groups and macOS 15 adds a consent prompt for them), read by both targets.
